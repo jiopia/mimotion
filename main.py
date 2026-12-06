@@ -10,6 +10,7 @@ import random
 import re
 import time
 import os
+import sys
 
 from util.aes_help import encrypt_data, decrypt_data
 import util.zepp_helper as zeppHelper
@@ -29,14 +30,21 @@ def get_int_value_default(_config: dict, _key, default):
 
 # 获取当前时间对应的最大和最小步数
 def get_min_max_by_time(hour=None, minute=None):
-    if hour is None:
-        hour = time_bj.hour
-    if minute is None:
-        minute = time_bj.minute
-    time_rate = min((hour * 60 + minute) / (22 * 60), 1)
+    # 不再按执行时间缩放：GitHub Actions 触发时间可能延迟到凌晨，
+    # 缩放会把配置的 18000~25000 步压到 1500~6000 步。
+    # 优先使用 workflow_dispatch 传入的步数，否则使用 CONFIG 中的固定值。
     min_step = get_int_value_default(config, 'MIN_STEP', 18000)
     max_step = get_int_value_default(config, 'MAX_STEP', 25000)
-    return int(time_rate * min_step), int(time_rate * max_step)
+    dispatch_min = os.environ.get("DISPATCH_MIN_STEP")
+    dispatch_max = os.environ.get("DISPATCH_MAX_STEP")
+    if dispatch_min and dispatch_max:
+        try:
+            min_step, max_step = int(dispatch_min), int(dispatch_max)
+        except ValueError:
+            print("workflow_dispatch 步数参数无效，使用 CONFIG 配置")
+    if min_step > max_step:
+        min_step, max_step = max_step, min_step
+    return min_step, max_step
 
 
 # 虚拟ip地址
@@ -243,17 +251,22 @@ def execute():
                 if idx < total:
                     # 每个账号之间间隔一定时间请求一次，避免接口请求过于频繁导致异常
                     time.sleep(sleep_seconds)
-        if encrypt_support:
-            persist_user_tokens()
         success_count = 0
         push_results = []
         for result in exec_results:
             push_results.append(result)
             if result['success'] is True:
                 success_count += 1
+        # 仅在至少一个账号成功时写回 token；并发模式下 exec_results 是迭代器，
+        # 必须等上面遍历完成后才能持久化，否则保存的是旧状态。
+        if encrypt_support and success_count > 0:
+            persist_user_tokens()
         summary = f"\n执行账号总数{total}，成功：{success_count}，失败：{total - success_count}"
         print(summary)
         push_util.push_results(push_results, summary, push_config)
+        # 有账号失败时返回非零退出码，让 Actions 真实反映业务结果。
+        if success_count < total:
+            sys.exit(1)
     else:
         print(f"账号数长度[{len(user_list)}]和密码数长度[{len(passwd_list)}]不匹配，跳过执行")
         exit(1)
