@@ -1,9 +1,16 @@
 name: 刷步数
 
 on:
-  schedule:
-    - cron: '50 0,3,7,9,12 * * *'
   workflow_dispatch:
+    inputs:
+      min_step:
+        description: '最小步数（可选，覆盖 CONFIG 中的 MIN_STEP）'
+        required: false
+        default: ''
+      max_step:
+        description: '最大步数（可选，覆盖 CONFIG 中的 MAX_STEP）'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -18,16 +25,18 @@ jobs:
         run: |
           sudo -E apt-get -qq update
           sudo -E apt-get install zsh -y
-          
+
       - name: 初始化Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.10"
-          
+
       - name: 开始
         env:
             CONFIG: ${{ secrets.CONFIG }}
             AES_KEY: ${{ secrets.AES_KEY }}
+            DISPATCH_MIN_STEP: ${{ inputs.min_step }}
+            DISPATCH_MAX_STEP: ${{ inputs.max_step }}
         run: |
           pip3 install -r requirements.txt
           python3 main.py
