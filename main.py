@@ -7,6 +7,7 @@ import uuid
 
 import json
 import random
+import hashlib
 import re
 import time
 import os
@@ -45,6 +46,33 @@ def get_min_max_by_time(hour=None, minute=None):
     if min_step > max_step:
         min_step, max_step = max_step, min_step
     return min_step, max_step
+
+
+# 当天目标步数：由"账号+北京日期"确定性生成，落在 [min_step, max_step] 区间内。
+# 同一天同一账号多次运行得到相同目标；不同账号目标不同；跨天自动重新生成。
+def get_daily_target(user, min_step, max_step):
+    date_str = get_beijing_time().strftime("%Y%m%d")
+    digest = hashlib.sha256(f"{user}|{date_str}".encode("utf-8")).hexdigest()
+    n = int(digest[:16], 16)
+    span = max_step - min_step + 1
+    return min_step + (n % span)
+
+
+# 按北京时间进度把当天目标步数线性递增写入：
+# 08:00 -> 起点基数；20:10 -> 完整目标。多次运行只会越来越大，直到达到目标。
+def get_step_by_progress(target):
+    now = get_beijing_time()
+    minutes = now.hour * 60 + now.minute
+    start, end = 8 * 60, 20 * 60 + 10
+    if minutes <= start:
+        progress = 0.0
+    elif minutes >= end:
+        progress = 1.0
+    else:
+        progress = (minutes - start) / (end - start)
+    base = min(3000, max(0, target // 10))
+    step = int(base + (target - base) * progress)
+    return step, progress
 
 
 # 虚拟ip地址
@@ -196,8 +224,9 @@ class MiMotionRunner:
         if app_token is None:
             return "登陆失败！", False
 
-        step = str(random.randint(min_step, max_step))
-        self.log_str += f"已设置为随机步数范围({min_step}~{max_step}) 随机值:{step}\n"
+        daily_target = get_daily_target(self.user, min_step, max_step)
+        step, progress = get_step_by_progress(daily_target)
+        self.log_str += f"全天目标步数:{daily_target} 当前时段进度:{progress:.1%} 本次写入:{step}\n"
         
         user_token_info = user_tokens.get(self.user, {})
         bound_device_id = user_token_info.get("bound_device_id")
