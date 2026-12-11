@@ -226,6 +226,7 @@ class MiMotionRunner:
 
         daily_target = get_daily_target(self.user, min_step, max_step)
         step, progress = get_step_by_progress(daily_target)
+        step = str(step)  # re.sub 替换值必须为字符串
         self.log_str += f"全天目标步数:{daily_target} 当前时段进度:{progress:.1%} 本次写入:{step}\n"
         
         user_token_info = user_tokens.get(self.user, {})
